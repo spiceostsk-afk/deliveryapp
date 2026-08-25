@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { sendOtp } from '@/lib/messagecentral'
+import { checkPhoneForMode, getSupabaseAdmin } from '@/lib/phone-account'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -14,7 +15,7 @@ export async function OPTIONS() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { phone } = await req.json()
+    const { phone, mode } = await req.json()
     if (!phone) {
       return NextResponse.json({ error: 'Phone number is required' }, { status: 400, headers: CORS_HEADERS })
     }
@@ -24,6 +25,14 @@ export async function POST(req: NextRequest) {
     if (cleanPhone.length > 10) cleanPhone = cleanPhone.slice(-10)
     if (cleanPhone.length !== 10) {
       return NextResponse.json({ error: 'Valid 10-digit mobile number required' }, { status: 400, headers: CORS_HEADERS })
+    }
+
+    // Refuse before spending an SMS: login on an unknown number, or signup on
+    // one that already has an account. The client turns these codes into a
+    // "create an account" / "log in instead" prompt.
+    const gate = await checkPhoneForMode(getSupabaseAdmin(), cleanPhone, mode)
+    if (gate) {
+      return NextResponse.json({ ok: false, ...gate }, { status: 409, headers: CORS_HEADERS })
     }
 
     // Check for dev bypass or test number

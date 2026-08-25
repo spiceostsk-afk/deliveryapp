@@ -1,7 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useEffect, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import Link from 'next/link'
@@ -9,13 +9,26 @@ import * as Sentry from '@sentry/nextjs'
 import { Phone, KeyRound, ArrowRight, RefreshCw, CheckCircle2 } from 'lucide-react'
 
 export default function LoginPage() {
-  const [phone, setPhone] = useState('')
+  return (
+    <Suspense fallback={<div className="min-h-[100dvh] phone-screen bg-white" />}>
+      <LoginContent />
+    </Suspense>
+  )
+}
+
+function LoginContent() {
+  // Arriving from signup's "Account already exists" prompt carries the number.
+  const searchParams = useSearchParams()
+  const [phone, setPhone] = useState(searchParams.get('phone') ?? '')
   const [otp, setOtp] = useState('')
   const [step, setStep] = useState<'phone' | 'otp'>('phone')
   const [loading, setLoading] = useState(false)
   const [resendCountdown, setResendCountdown] = useState(0)
   const [showSplash, setShowSplash] = useState(false)
   const [userName, setUserName] = useState('')
+  // Set when the number typed here has no account — the form turns into a
+  // "create an account" prompt instead of silently making a nameless one.
+  const [notRegistered, setNotRegistered] = useState(false)
   const router = useRouter()
 
   useEffect(() => {
@@ -38,15 +51,23 @@ export default function LoginPage() {
       const res = await fetch('/api/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: cleanPhone.slice(-10) }),
+        body: JSON.stringify({ phone: cleanPhone.slice(-10), mode: 'login' }),
       })
       const data = await res.json()
       setLoading(false)
+
+      if (data.code === 'ACCOUNT_NOT_FOUND') {
+        setNotRegistered(true)
+        toast.error('Account not found. Please create an account.')
+        return
+      }
 
       if (!res.ok || !data.ok) {
         toast.error(data.error || 'Failed to send OTP via SMS')
         return
       }
+
+      setNotRegistered(false)
 
       setSessionId(data.sessionId)
       toast.success(`OTP sent to +91 ${cleanPhone.slice(-10)}`)
@@ -74,6 +95,7 @@ export default function LoginPage() {
           phone: cleanPhone.slice(-10),
           otp: otp.trim(),
           sessionId,
+          mode: 'login',
         }),
       })
 
@@ -235,7 +257,10 @@ export default function LoginPage() {
                     maxLength={10}
                     placeholder="98765 43210"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value)
+                      setNotRegistered(false)
+                    }}
                     required
                     autoFocus
                     className="flex-1 bg-transparent text-sm text-gray-800 placeholder:text-gray-300 outline-none font-medium tracking-wide"
@@ -243,10 +268,27 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              {notRegistered && (
+                <div className="rounded-xl border border-[#f5c6c0] bg-[#fff5f4] p-3.5">
+                  <p className="text-xs font-bold text-[#c0392b]">Account not found</p>
+                  <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">
+                    +91 {cleanPhone.slice(-10)} isn&apos;t registered yet. Create an
+                    account to start ordering.
+                  </p>
+                  <Link
+                    href={`/signup?phone=${cleanPhone.slice(-10)}`}
+                    className="mt-3 w-full h-11 bg-[#c0392b] text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2"
+                  >
+                    Create Account
+                    <ArrowRight className="size-4" />
+                  </Link>
+                </div>
+              )}
+
               {/* Login CTA */}
               <button
                 type="submit"
-                disabled={loading || cleanPhone.length < 10}
+                disabled={loading || cleanPhone.length < 10 || notRegistered}
                 className="w-full h-12 bg-[#c0392b] hover:bg-[#a93226] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 mt-2 active:scale-[0.98] transition-all disabled:opacity-60 shadow-md shadow-[#c0392b]/25 cursor-pointer"
               >
                 <span>{loading ? 'Sending OTP…' : 'Send OTP'}</span>

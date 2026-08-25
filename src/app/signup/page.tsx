@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import Link from 'next/link'
@@ -9,9 +10,22 @@ import * as Sentry from '@sentry/nextjs'
 import { User, Phone, KeyRound, ArrowRight, RefreshCw, CheckCircle2 } from 'lucide-react'
 
 export default function SignupPage() {
+  return (
+    <Suspense fallback={<div className="min-h-[100dvh] phone-screen bg-white" />}>
+      <SignupContent />
+    </Suspense>
+  )
+}
+
+function SignupContent() {
+  // Arriving from the login page's "Account not found" prompt carries the
+  // number across, so it never has to be typed twice.
+  const searchParams = useSearchParams()
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
-  const [phone, setPhone] = useState('')
+  const [phone, setPhone] = useState(searchParams.get('phone') ?? '')
+  // Set when the number already has an account — the form offers login instead.
+  const [alreadyRegistered, setAlreadyRegistered] = useState(false)
   const [otp, setOtp] = useState('')
   const [step, setStep] = useState<'details' | 'otp'>('details')
   const [agreed, setAgreed] = useState(false)
@@ -44,15 +58,23 @@ export default function SignupPage() {
       const res = await fetch('/api/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: cleanPhone.slice(-10) }),
+        body: JSON.stringify({ phone: cleanPhone.slice(-10), mode: 'signup' }),
       })
       const data = await res.json()
       setLoading(false)
+
+      if (data.code === 'ACCOUNT_EXISTS') {
+        setAlreadyRegistered(true)
+        toast.error('This number already has an account. Please log in.')
+        return
+      }
 
       if (!res.ok || !data.ok) {
         toast.error(data.error || 'Failed to send OTP via SMS')
         return
       }
+
+      setAlreadyRegistered(false)
 
       setSessionId(data.sessionId)
       toast.success(`OTP sent to +91 ${cleanPhone.slice(-10)}`)
@@ -83,6 +105,7 @@ export default function SignupPage() {
           name,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
+          mode: 'signup',
         }),
       })
 
@@ -238,7 +261,10 @@ export default function SignupPage() {
                   maxLength={10}
                   placeholder="98765 43210"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => {
+                    setPhone(e.target.value)
+                    setAlreadyRegistered(false)
+                  }}
                   required
                   className="flex-1 bg-transparent text-sm text-gray-800 placeholder:text-gray-300 outline-none font-medium tracking-wide"
                 />
@@ -258,10 +284,27 @@ export default function SignupPage() {
               </span>
             </label>
 
+            {alreadyRegistered && (
+              <div className="rounded-xl border border-[#f5c6c0] bg-[#fff5f4] p-3.5">
+                <p className="text-xs font-bold text-[#c0392b]">Account already exists</p>
+                <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">
+                  +91 {cleanPhone.slice(-10)} is already registered. Log in to
+                  continue ordering.
+                </p>
+                <Link
+                  href={`/login?phone=${cleanPhone.slice(-10)}`}
+                  className="mt-3 w-full h-11 bg-[#c0392b] text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2"
+                >
+                  Log In
+                  <ArrowRight className="size-4" />
+                </Link>
+              </div>
+            )}
+
             {/* Send OTP CTA */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || alreadyRegistered}
               className="w-full h-13 bg-[#c0392b] hover:bg-[#a93226] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 mt-2 active:scale-[0.98] transition-all disabled:opacity-60 shadow-md shadow-[#c0392b]/30 cursor-pointer"
             >
               <span>{loading ? 'Sending OTP…' : 'Send OTP'}</span>

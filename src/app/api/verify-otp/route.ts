@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { verifyOtp } from '@/lib/messagecentral'
+import { checkPhoneForMode, getSupabaseAdmin } from '@/lib/phone-account'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -9,19 +9,13 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type',
 }
 
-const getSupabaseAdmin = () =>
-  createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
-
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS_HEADERS })
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const { phone, otp, sessionId, name, firstName, lastName } = await req.json()
+    const { phone, otp, sessionId, name, firstName, lastName, mode } = await req.json()
     if (!phone || !otp || !sessionId) {
       return NextResponse.json({ error: 'Phone, OTP, and sessionId are required' }, { status: 400, headers: CORS_HEADERS })
     }
@@ -97,6 +91,14 @@ export async function POST(req: NextRequest) {
     // profiles.id can never desync from auth.users.id (the bug in the old
     // password-reset flow, which caused "Invalid login credentials").
     const admin = getSupabaseAdmin()
+
+    // Same gate as send-otp, re-checked here — the client could call this route
+    // directly, and only this route creates accounts.
+    const gate = await checkPhoneForMode(admin, cleanPhone, mode)
+    if (gate) {
+      return NextResponse.json({ ok: false, ...gate }, { status: 409, headers: CORS_HEADERS })
+    }
+
     const syntheticEmail = `${cleanPhone}@phone.walibaba.in`
 
     // Ensure a CONFIRMED auth user exists first. If we let generateLink create
