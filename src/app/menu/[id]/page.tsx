@@ -8,6 +8,8 @@ import { toast } from 'sonner'
 import { Product } from '@/lib/types'
 import { createClient } from '@/lib/supabase/client'
 
+import { useOutlets } from '@/hooks/useOutlets'
+
 function getCategoryEmoji(category: string) {
   const cat = (category || '').toLowerCase()
   if (cat.includes('biryani')) return '🍛'
@@ -28,6 +30,7 @@ export default function ProductDetailPage({
 }) {
   const router = useRouter()
   const { id } = use(params)
+  const { outlet } = useOutlets()
   
   const [product, setProduct] = useState<Product | null>(null)
   const [loading, setLoading] = useState(true)
@@ -41,11 +44,29 @@ export default function ProductDetailPage({
 
   useEffect(() => {
     const supabase = createClient()
-    supabase.from('products').select('id,name,description,price,photo_url,is_veg,category,variants').eq('id', id).single().then(({ data }) => {
-      setProduct(data as unknown as Product)
+    const restaurantId = outlet?.id ?? null
+
+    async function loadProduct() {
+      const { data, error } = await supabase
+        .rpc('menu_for_outlet', { outlet: restaurantId })
+        .eq('id', id)
+        .maybeSingle()
+
+      if (error || !data) {
+        const { data: fallback } = await supabase
+          .from('products')
+          .select('id,name,description,price,photo_url,is_veg,category,variants,is_available')
+          .eq('id', id)
+          .single()
+        setProduct(fallback as unknown as Product)
+      } else {
+        setProduct(data as unknown as Product)
+      }
       setLoading(false)
-    })
-  }, [id])
+    }
+
+    loadProduct()
+  }, [id, outlet?.id])
 
   if (loading) {
     return (
@@ -246,9 +267,16 @@ export default function ProductDetailPage({
         {/* Add to Cart button */}
         <button
           onClick={handleAddToCart}
-          className="flex-1 h-13 bg-[#c0392b] hover:bg-[#a93226] text-white font-extrabold rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-[#c0392b]/20 active:scale-[0.98] transition-all cursor-pointer text-sm"
+          disabled={product.is_available === false}
+          className={`flex-1 h-13 font-extrabold rounded-2xl flex items-center justify-center gap-2 shadow-lg transition-all text-sm ${
+            product.is_available !== false
+              ? 'bg-[#c0392b] hover:bg-[#a93226] text-white shadow-[#c0392b]/20 active:scale-[0.98] cursor-pointer'
+              : 'bg-gray-200 text-gray-400 shadow-none cursor-not-allowed'
+          }`}
         >
-          Add to Cart &bull; ₹{itemTotalPrice}
+          {product.is_available !== false
+            ? `Add to Cart • ₹${itemTotalPrice}`
+            : 'Unavailable at this outlet'}
         </button>
       </div>
     </div>

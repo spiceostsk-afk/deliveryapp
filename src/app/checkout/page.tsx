@@ -45,6 +45,34 @@ export default function CheckoutPage() {
   // Which offers this customer still has left; null until the check resolves.
   const [couponState, setCouponState] = useState<CouponState | null>(null)
 
+  // Track any items in the cart that are turned off at the currently selected outlet
+  const [unavailableNames, setUnavailableNames] = useState<string[]>([])
+
+  useEffect(() => {
+    if (!outlet || items.length === 0) {
+      setUnavailableNames([])
+      return
+    }
+
+    const currentOutletId = outlet.id
+    async function checkAvailability() {
+      const supabase = createClient()
+      const { data } = await supabase.rpc('menu_for_outlet', { outlet: currentOutletId })
+      if (data && Array.isArray(data)) {
+        const unavailable: string[] = []
+        for (const item of items) {
+          const rawId = item.product.id.slice(0, 36)
+          const found = data.find((p: any) => p.id === rawId)
+          if (found && !found.is_available) {
+            unavailable.push(item.product.name)
+          }
+        }
+        setUnavailableNames(unavailable)
+      }
+    }
+    checkAvailability()
+  }, [outlet, items])
+
   // When the chosen outlet can't reach the address, the nearest one that can.
   const switchTo =
     outsideZone && outlet && point ? nearestCoveringOutlet(outlets, outlet.id, point) : null
@@ -278,6 +306,21 @@ export default function CheckoutPage() {
           </div>
         </div>
 
+        {unavailableNames.length > 0 && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+            <AlertTriangle className="size-5 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-amber-800">
+                Item(s) unavailable at {outlet ? outletLabel(outlet) : 'this outlet'}
+              </p>
+              <p className="text-xs text-amber-700 mt-0.5">
+                The following dish(es) are currently unavailable at this branch: {unavailableNames.join(', ')}.
+                Please adjust your cart before proceeding.
+              </p>
+            </div>
+          </div>
+        )}
+
         {outsideZone && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
             <AlertTriangle className="size-5 text-red-500 flex-shrink-0 mt-0.5" />
@@ -332,6 +375,13 @@ export default function CheckoutPage() {
           >
             Update Delivery Location
           </Link>
+        ) : unavailableNames.length > 0 ? (
+          <button
+            disabled
+            className="w-full h-14 bg-gray-200 text-gray-400 font-bold rounded-xl flex items-center justify-center cursor-not-allowed"
+          >
+            Remove Unavailable Items to Proceed
+          </button>
         ) : (
           <Link
             href={applied ? `/checkout/payment?coupon=${applied.coupon.code}` : '/checkout/payment'}

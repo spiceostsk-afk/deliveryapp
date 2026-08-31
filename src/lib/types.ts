@@ -20,6 +20,7 @@ export interface Product {
   is_veg: boolean | null
   category: string
   variants: { name: string; price: number }[]
+  created_at?: string
   sort_order?: number | null
   display_order?: number | null
   position?: number | null

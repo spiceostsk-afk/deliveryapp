@@ -162,6 +162,25 @@ function PaymentOptionsContent() {
       return
     }
 
+    // Re-check item availability for the chosen outlet at payment submission
+    const { data: menuData } = await supabase.rpc('menu_for_outlet', { outlet: restaurantId })
+    if (menuData && Array.isArray(menuData)) {
+      const unavailable = items.filter((item) => {
+        const rawId = item.product.id.slice(0, 36)
+        const productInMenu = (menuData as any[]).find((p) => p.id === rawId)
+        return productInMenu && !productInMenu.is_available
+      })
+
+      if (unavailable.length > 0) {
+        toast.error(
+          `Item(s) unavailable at this outlet: ${unavailable.map((i) => i.product.name).join(', ')}`
+        )
+        submittingRef.current = false
+        setSubmitting(false)
+        return
+      }
+    }
+
     const { data: profile } = await supabase
       .from('profiles')
       .select('full_name, phone')

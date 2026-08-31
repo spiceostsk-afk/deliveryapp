@@ -303,24 +303,35 @@ export default function MenuPage() {
   const supabase = createClient()
 
   const fetchProducts = useCallback(async (attempt = 0) => {
+    const restaurantId = outlet?.id ?? null
     const { data, error } = await supabase
-      .from('products')
-      .select('id,name,description,price,photo_url,is_available,is_veg,category,created_at,variants,sort_order')
-      .eq('is_available', true)
-      .order('sort_order', { ascending: true, nullsFirst: false })
+      .rpc('menu_for_outlet', { outlet: restaurantId })
+
+    let productsList: Product[] | null = null
 
     if (error) {
-      // display_order/position don't exist in the DB — a bad column would 42703
-      // here and wipe the whole menu, so log it and retry once.
-      console.error('[Menu] products fetch failed:', error.message)
-      if (attempt === 0) setTimeout(() => fetchProducts(1), 1500)
-      return
+      // Fall back to products table if RPC fails (e.g. before migration lands)
+      console.warn('[Menu] menu_for_outlet RPC failed, falling back to products table:', error.message)
+      const { data: fallbackData, error: fallbackError } = await supabase
+        .from('products')
+        .select('id,name,description,price,photo_url,is_available,is_veg,category,created_at,variants,sort_order')
+        .eq('is_available', true)
+        .order('sort_order', { ascending: true, nullsFirst: false })
+
+      if (fallbackError) {
+        console.error('[Menu] products fetch failed:', fallbackError.message)
+        if (attempt === 0) setTimeout(() => fetchProducts(1), 1500)
+        return
+      }
+      productsList = fallbackData as Product[]
+    } else if (data) {
+      productsList = (data as Product[]).filter((p) => p.is_available)
     }
 
-    if (data) {
+    if (productsList) {
       // Honour the dashboard's manual ordering (admin moves items up/down),
       // tie-breaking by created_at so items without a sort_order stay stable.
-      const sorted = [...data].sort((a, b) => {
+      const sorted = [...productsList].sort((a, b) => {
         const orderA = a.sort_order ?? 999999
         const orderB = b.sort_order ?? 999999
         if (orderA !== orderB) return orderA - orderB
@@ -329,15 +340,18 @@ export default function MenuPage() {
       setMENU(sorted)
     }
     setLoading(false)
-  }, [supabase])
+  }, [supabase, outlet?.id])
 
   useEffect(() => {
     fetchProducts()
 
-    // Realtime subscription: when position/details change in admin dashboard, reflect live
+    // Realtime subscription: when position/details or outlet availability change in admin dashboard, reflect live
     const channel = supabase
       .channel('products-live-updates')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
+        fetchProducts()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'product_outlet_availability' }, () => {
         fetchProducts()
       })
       .subscribe()
