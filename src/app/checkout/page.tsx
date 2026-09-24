@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useCartStore } from '@/store/cart'
 import { createClient } from '@/lib/supabase/client'
-import { ChevronLeft, ChevronRight, MapPin, Minus, Plus, CreditCard, AlertTriangle, Tag, CheckCircle2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MapPin, Minus, Plus, CreditCard, AlertTriangle, Tag, CheckCircle2, NotebookPen } from 'lucide-react'
 import { useOutlets } from '@/hooks/useOutlets'
 import OutletPicker from '@/components/OutletPicker'
 import { outletDelivery, outletLabel, nearestCoveringOutlet } from '@/lib/outlets'
@@ -20,9 +20,12 @@ import {
 } from '@/lib/coupons'
 import CouponSheet from '@/components/CouponSheet'
 
+// Matches the order_note length check in migration 027.
+const NOTE_MAX = 200
+
 export default function CheckoutPage() {
   const router = useRouter()
-  const { items, updateQuantity } = useCartStore()
+  const { items, updateQuantity, note, setNote } = useCartStore()
 
   const { outlets, outlet, point, selectOutlet } = useOutlets()
 
@@ -272,6 +275,26 @@ export default function CheckoutPage() {
             <Plus className="size-4" />
             Add more items
           </Link>
+        </div>
+
+        {/* Order note — preferences for the kitchen */}
+        <div className="bg-white rounded-xl p-4" style={{ boxShadow: '0 2px 8px rgba(45,52,54,0.06)' }}>
+          <label htmlFor="order-note" className="flex items-center gap-2 text-sm font-bold text-[#191c1d] mb-2">
+            <NotebookPen className="size-4 text-[#b51c00]" />
+            Order Note
+          </label>
+          <textarea
+            id="order-note"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={NOTE_MAX}
+            rows={3}
+            placeholder="e.g. Extra spicy, add utensils, less oil..."
+            className="w-full resize-none rounded-lg bg-[#f3f4f5] px-3 py-2.5 text-sm text-[#191c1d] placeholder:text-[#9ea3a5] outline-none focus:ring-1 focus:ring-[#b51c00]"
+          />
+          <p className="text-[10px] text-[#9ea3a5] text-right mt-1">
+            {note.length}/{NOTE_MAX}
+          </p>
         </div>
 
         {/* Bill summary */}

@@ -31,7 +31,7 @@ function PaymentOptionsContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const couponCode = searchParams.get('coupon')
-  const { items, clearCart } = useCartStore()
+  const { items, note, clearCart } = useCartStore()
   const submittingRef = useRef(false)
 
   const [loading, setLoading] = useState(true)
@@ -212,6 +212,7 @@ function PaymentOptionsContent() {
         delivery_longitude: address.longitude,
         coupon_code: discount > 0 ? couponCode : null,
         discount_amount: discount,
+        order_note: note.trim() || null,
         total,
       })
       .select()
