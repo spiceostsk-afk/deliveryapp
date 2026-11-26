@@ -9,6 +9,13 @@ function urlBase64ToUint8Array(base64String: string) {
   return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)))
 }
 
+// Unknown (null, e.g. older browsers) counts as a match so we never churn.
+function sameKey(current: ArrayBuffer | null, expected: Uint8Array): boolean {
+  if (!current) return true
+  const a = new Uint8Array(current)
+  return a.length === expected.length && a.every((b, i) => b === expected[i])
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return Promise.race([
     promise,
@@ -25,12 +32,20 @@ export async function subscribeAfterPermission(): Promise<string> {
   await withTimeout(navigator.serviceWorker.register('/sw.js'), 5000, 'SW register')
   const reg = await withTimeout(navigator.serviceWorker.ready, 8000, 'SW ready')
 
+  const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+  if (!key) throw new Error('VAPID key missing')
+  const serverKey = urlBase64ToUint8Array(key)
+
   let subscription = await reg.pushManager.getSubscription()
+  // A subscription made under an old VAPID key can't receive pushes signed with
+  // the current one (the push service rejects them), so replace it.
+  if (subscription && !sameKey(subscription.options.applicationServerKey, serverKey)) {
+    await subscription.unsubscribe().catch(() => {})
+    subscription = null
+  }
   if (!subscription) {
-    const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-    if (!key) throw new Error('VAPID key missing')
     subscription = await withTimeout(
-      reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) }),
+      reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey }),
       8000,
       'pushManager.subscribe'
     )
